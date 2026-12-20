@@ -1,5 +1,5 @@
 -- ============================================================
--- BloodHub v1.5 | Separated Categories + Full ESP + Low-Risk Visuals
+-- BloodHub v1.9 | Fixed High-Visibility Skeleton (No Box)
 -- ============================================================
 
 local HttpService = game:GetService("HttpService")
@@ -12,6 +12,7 @@ local Camera = workspace.CurrentCamera
 
 local VALIDATE_URL = "https://blue-flower-c69d.naforcadeexu.workers.dev/validate"
 local KEY_FILE = "BloodHub_Key.txt"
+local RAND_ID = tostring(math.random(100000, 999999))
 
 -- ================= Executor Request =================
 local function getExecutorRequest()
@@ -109,7 +110,7 @@ end
 -- ================= Key UI =================
 local function showKeyUI()
     local gui = Instance.new("ScreenGui")
-    gui.Name = "BloodHub_KeyGate"
+    gui.Name = "BH_Key_" .. RAND_ID
     gui.Parent = game.CoreGui
     gui.ResetOnSpawn = false
 
@@ -236,7 +237,7 @@ end
 -- ================= Main UI =================
 function loadMainUI()
     local gui = Instance.new("ScreenGui")
-    gui.Name = "BloodHub_Main"
+    gui.Name = "BH_Main_" .. RAND_ID
     gui.Parent = game.CoreGui
     gui.ResetOnSpawn = false
 
@@ -321,7 +322,7 @@ function loadMainUI()
     sideFooter.Size = UDim2.new(1, -16, 0, 16)
     sideFooter.Position = UDim2.new(0, 12, 1, -22)
     sideFooter.BackgroundTransparency = 1
-    sideFooter.Text = "BloodHub v1.5"
+    sideFooter.Text = "BloodHub v1.9"
     sideFooter.TextColor3 = Color3.fromRGB(120, 0, 0)
     sideFooter.Font = Enum.Font.Gotham
     sideFooter.TextSize = 10
@@ -356,7 +357,7 @@ function loadMainUI()
         for _, c in ipairs(content:GetChildren()) do c:Destroy() end
     end
 
-    -- ================= State =================
+    -- ================= Safe State (ALL OFF AT BOOT) =================
     local aimbotEnabled = false
     local aimForce = 0.45
     local aimSensitivity = 1.0
@@ -369,7 +370,6 @@ function loadMainUI()
 
     local espEnabled = false
     local espObjects = {}
-    local espMode = "Skeleton"
     local espShowHeader = true
     local espShowHealthNum = true
     local espShowDistance = true
@@ -377,37 +377,36 @@ function loadMainUI()
     local espColor = Color3.fromRGB(220, 0, 0)
     local espInfoColor = Color3.fromRGB(255, 255, 255)
     local espOutlineEnabled = true
-    local espThickness = 2
+    local espThickness = 3
     local espHeaderScale = 14
     local espHeaderOpacity = 0.35
 
     local espTrack = {}
     local espHide = {}
 
-    -- Low-risk visuals
-    local fovCircleEnabled = true
+    local fovCircleEnabled = false
     local fovCircleColor = Color3.fromRGB(200, 0, 0)
     local tracersEnabled = false
     local tracersColor = Color3.fromRGB(255, 255, 255)
-    local crosshairEnabled = true
+    local crosshairEnabled = false
     local crosshairColor = Color3.fromRGB(220, 0, 0)
     local crosshairSize = 8
-    local watermarkEnabled = true
+    local watermarkEnabled = false
 
-    local menuKeybind = Enum.KeyCode.K
-    local aimbotKeybind = Enum.KeyCode.T
-    local espKeybind = Enum.KeyCode.L
+    local menuKeybind = Enum.KeyCode.RightControl
+    local aimbotKeybind = Enum.KeyCode.RightAlt
+    local espKeybind = Enum.KeyCode.RightShift
 
-    -- Drawing objects for low-risk visuals
     local fovCircle = nil
     local crosshairObjs = {}
     local watermarkText = nil
-    local tracerLines = {}
 
     local function newDrawing(class, props)
         local ok, obj = pcall(function() return Drawing.new(class) end)
         if not ok or not obj then return nil end
-        for k, v in pairs(props) do obj[k] = v end
+        for k, v in pairs(props) do
+            pcall(function() obj[k] = v end)
+        end
         return obj
     end
 
@@ -416,7 +415,7 @@ function loadMainUI()
         Thickness = 1.5,
         Transparency = 0.7,
         Filled = false,
-        Visible = fovCircleEnabled,
+        Visible = false,
         NumSides = 64
     })
 
@@ -424,7 +423,7 @@ function loadMainUI()
         crosshairObjs[i] = newDrawing("Line", {
             Color = crosshairColor,
             Thickness = 1.5,
-            Visible = crosshairEnabled
+            Visible = false
         })
     end
 
@@ -434,7 +433,7 @@ function loadMainUI()
         Outline = true,
         OutlineColor = Color3.fromRGB(0, 0, 0),
         Position = Vector2.new(12, 12),
-        Visible = watermarkEnabled
+        Visible = false
     })
 
     -- ================= Aimbot =================
@@ -481,15 +480,12 @@ function loadMainUI()
             local part = lockedTarget.Character:FindFirstChild(aimPart)
             if not part then lockedTarget = nil; return end
             local predicted = part.Position + (part.Velocity * 0.02)
-
-            -- Humanization jitter (local camera noise)
             if humanization > 0 then
                 local t = tick()
                 local jx = math.noise(t * 3, 0) * humanization
                 local jy = math.noise(0, t * 3) * humanization
                 predicted = predicted + Vector3.new(jx, jy, 0)
             end
-
             local lookCF = CFrame.new(Camera.CFrame.Position, predicted)
             local alpha = math.clamp(aimForce * aimSensitivity, 0.01, 1)
             Camera.CFrame = Camera.CFrame:Lerp(lookCF, alpha)
@@ -506,7 +502,7 @@ function loadMainUI()
         if state then startAimbot() else stopAimbot() end
     end
 
-    -- ================= ESP =================
+    -- ================= ESP (Fixed Skeleton Only) =================
     local SKELETON = {
         {"Head", "UpperTorso"}, {"Head", "Torso"},
         {"UpperTorso", "LowerTorso"},
@@ -520,52 +516,48 @@ function loadMainUI()
         {"Torso", "Right Leg"}, {"Torso", "Left Leg"},
     }
 
-    local function getBoxCorners(char)
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        local head = char:FindFirstChild("Head") or char:FindFirstChild("Torso")
-        if not hrp or not head then return nil end
-        local topPos = head.Position + Vector3.new(0, 1.5, 0)
-        local bottomPos = hrp.Position - Vector3.new(0, 3, 0)
-        local topScreen, onTop = Camera:WorldToViewportPoint(topPos)
-        local bottomScreen, onBottom = Camera:WorldToViewportPoint(bottomPos)
-        if not onTop or not onBottom then return nil end
-        local height = math.abs(bottomScreen.Y - topScreen.Y)
-        local width = height * 0.55
-        return Vector2.new(topScreen.X - width / 2, topScreen.Y), Vector2.new(bottomScreen.X + width / 2, bottomScreen.Y)
-    end
-
     local function createESP(player)
         if player == LocalPlayer or espObjects[player] then return end
-        local obj = {
-            Lines = {},
-            Outlines = {},
-            BoxLines = {},
-            HeaderBG = nil,
-            HeaderText = nil,
-            Highlight = nil,
-            Tracer = nil
-        }
-        for i = 1, #SKELETON do
-            obj.Outlines[i] = newDrawing("Line", { Color = Color3.fromRGB(0, 0, 0), Thickness = espThickness + 2, Transparency = 0.1, Visible = false, ZIndex = 1 })
-            obj.Lines[i] = newDrawing("Line", { Color = espColor, Thickness = espThickness, Transparency = 0.1, Visible = false, ZIndex = 2 })
-        end
-        for i = 1, 4 do
-            obj.BoxLines[i] = newDrawing("Line", { Color = espColor, Thickness = 1.5, Visible = false, ZIndex = 3 })
-        end
-        obj.HeaderBG = newDrawing("Square", { Color = Color3.fromRGB(0, 0, 0), Thickness = 1, Filled = true, Transparency = espHeaderOpacity, Visible = false, ZIndex = 4 })
-        obj.HeaderText = newDrawing("Text", { Color = espInfoColor, Size = espHeaderScale, Center = true, Outline = true, OutlineColor = Color3.fromRGB(0, 0, 0), Visible = false, ZIndex = 6 })
-        obj.Tracer = newDrawing("Line", { Color = tracersColor, Thickness = 1.2, Visible = false, ZIndex = 2 })
+        local obj = { Lines = {}, Outlines = {}, HeaderBG = nil, HeaderText = nil, Tracer = nil }
 
-        local hl = Instance.new("Highlight")
-        hl.Name = "BloodHub_HL_" .. player.Name
-        hl.Adornee = player.Character
-        hl.FillColor = espColor
-        hl.OutlineColor = Color3.fromRGB(0, 0, 0)
-        hl.FillTransparency = 0.55
-        hl.OutlineTransparency = 0
-        hl.Enabled = false
-        hl.Parent = player.Character
-        obj.Highlight = hl
+        for i = 1, #SKELETON do
+            obj.Outlines[i] = newDrawing("Line", {
+                Color = Color3.fromRGB(0, 0, 0),
+                Thickness = espThickness + 3,
+                Visible = false,
+                ZIndex = 2
+            })
+            obj.Lines[i] = newDrawing("Line", {
+                Color = espColor,
+                Thickness = espThickness,
+                Visible = false,
+                ZIndex = 3
+            })
+        end
+
+        obj.HeaderBG = newDrawing("Square", {
+            Color = Color3.fromRGB(0, 0, 0),
+            Thickness = 1,
+            Filled = true,
+            Transparency = espHeaderOpacity,
+            Visible = false,
+            ZIndex = 4
+        })
+        obj.HeaderText = newDrawing("Text", {
+            Color = espInfoColor,
+            Size = espHeaderScale,
+            Center = true,
+            Outline = true,
+            OutlineColor = Color3.fromRGB(0, 0, 0),
+            Visible = false,
+            ZIndex = 6
+        })
+        obj.Tracer = newDrawing("Line", {
+            Color = tracersColor,
+            Thickness = 1.5,
+            Visible = false,
+            ZIndex = 2
+        })
 
         espObjects[player] = obj
     end
@@ -575,28 +567,42 @@ function loadMainUI()
         if not obj then return end
         for _, l in ipairs(obj.Lines) do if l then l:Remove() end end
         for _, l in ipairs(obj.Outlines) do if l then l:Remove() end end
-        for _, l in ipairs(obj.BoxLines) do if l then l:Remove() end end
         if obj.HeaderBG then obj.HeaderBG:Remove() end
         if obj.HeaderText then obj.HeaderText:Remove() end
         if obj.Tracer then obj.Tracer:Remove() end
-        if obj.Highlight then obj.Highlight:Destroy() end
         espObjects[player] = nil
     end
 
-    -- Visual update loop (ESP + FOV + Crosshair + Watermark)
+    task.spawn(function()
+        while true do
+            task.wait(0.5)
+            if watermarkText and watermarkText.Visible then
+                local ping = 0
+                pcall(function()
+                    local pingItem = Stats.Network.ServerStatsItem["Data Ping"]
+                    if pingItem then ping = math.floor(pingItem:GetValue()) end
+                end)
+                watermarkText.Text = string.format(
+                    "BloodHub v1.9 | Ping %dms | Players %d | Aimbot %s | ESP %s",
+                    ping, #Players:GetPlayers(),
+                    aimbotEnabled and "ON" or "OFF",
+                    espEnabled and "ON" or "OFF"
+                )
+            end
+        end
+    end)
+
     RunService.RenderStepped:Connect(function()
         local vp = Camera.ViewportSize
         local center = Vector2.new(vp.X / 2, vp.Y / 2)
 
-        -- FOV Circle
         if fovCircle then
-            fovCircle.Visible = fovCircleEnabled and fovCircleEnabled
+            fovCircle.Visible = fovCircleEnabled
             fovCircle.Color = fovCircleColor
             fovCircle.Position = center
             fovCircle.Radius = fovRadius
         end
 
-        -- Crosshair
         if crosshairObjs[1] and crosshairObjs[2] then
             for i = 1, 2 do crosshairObjs[i].Visible = crosshairEnabled end
             if crosshairEnabled then
@@ -609,23 +615,8 @@ function loadMainUI()
             end
         end
 
-        -- Watermark
         if watermarkText then
             watermarkText.Visible = watermarkEnabled
-            if watermarkEnabled then
-                local ping = 0
-                pcall(function()
-                    local pingItem = Stats.Network.ServerStatsItem["Data Ping"]
-                    if pingItem then ping = math.floor(pingItem:GetValue()) end
-                end)
-                local fps = math.floor(1 / math.max(RunService.RenderStepped:Wait(), 0.001))
-                watermarkText.Text = string.format(
-                    "BloodHub v1.5 | FPS %d | Ping %dms | Players %d | Aimbot %s | ESP %s",
-                    fps, ping, #Players:GetPlayers(),
-                    aimbotEnabled and "ON" or "OFF",
-                    espEnabled and "ON" or "OFF"
-                )
-            end
         end
 
         if not espEnabled then return end
@@ -642,80 +633,45 @@ function loadMainUI()
             if not char or not hum or not root or hum.Health <= 0 or not distOk or ignored then
                 for _, l in ipairs(obj.Lines) do l.Visible = false end
                 for _, l in ipairs(obj.Outlines) do l.Visible = false end
-                for _, l in ipairs(obj.BoxLines) do l.Visible = false end
                 obj.HeaderBG.Visible = false
                 obj.HeaderText.Visible = false
                 obj.Tracer.Visible = false
-                if obj.Highlight then obj.Highlight.Enabled = false end
             else
                 local color = tracked and Color3.fromRGB(255, 200, 0) or espColor
-                local mode = espMode
 
-                if obj.Highlight then
-                    if mode == "Highlight" or mode == "Skeleton + Box" then
-                        obj.Highlight.Adornee = char
-                        obj.Highlight.FillColor = color
-                        obj.Highlight.Enabled = true
-                    else
-                        obj.Highlight.Enabled = false
-                    end
-                end
-
-                if mode == "Skeleton" or mode == "Skeleton + Box" then
-                    for i, conn in ipairs(SKELETON) do
-                        local p1 = char:FindFirstChild(conn[1])
-                        local p2 = char:FindFirstChild(conn[2])
-                        local line = obj.Lines[i]
-                        local outline = obj.Outlines[i]
-                        if p1 and p2 and p1:IsA("BasePart") and p2:IsA("BasePart") then
-                            local sp1, on1 = Camera:WorldToViewportPoint(p1.Position)
-                            local sp2, on2 = Camera:WorldToViewportPoint(p2.Position)
-                            if on1 and on2 then
-                                local from, to = Vector2.new(sp1.X, sp1.Y), Vector2.new(sp2.X, sp2.Y)
-                                line.From = from; line.To = to
-                                line.Color = color; line.Thickness = espThickness; line.Visible = true
-                                if espOutlineEnabled then
-                                    outline.From = from; outline.To = to
-                                    outline.Thickness = espThickness + 2; outline.Visible = true
-                                else
-                                    outline.Visible = false
-                                end
+                for i, conn in ipairs(SKELETON) do
+                    local p1 = char:FindFirstChild(conn[1])
+                    local p2 = char:FindFirstChild(conn[2])
+                    local line = obj.Lines[i]
+                    local outline = obj.Outlines[i]
+                    if p1 and p2 and p1:IsA("BasePart") and p2:IsA("BasePart") then
+                        local sp1, on1 = Camera:WorldToViewportPoint(p1.Position)
+                        local sp2, on2 = Camera:WorldToViewportPoint(p2.Position)
+                        if on1 and on2 then
+                            local from, to = Vector2.new(sp1.X, sp1.Y), Vector2.new(sp2.X, sp2.Y)
+                            line.From = from
+                            line.To = to
+                            line.Color = color
+                            line.Thickness = espThickness
+                            line.Visible = true
+                            if espOutlineEnabled then
+                                outline.From = from
+                                outline.To = to
+                                outline.Thickness = espThickness + 3
+                                outline.Visible = true
                             else
-                                line.Visible = false; outline.Visible = false
+                                outline.Visible = false
                             end
                         else
-                            line.Visible = false; outline.Visible = false
-                        end
-                    end
-                else
-                    for i = 1, #SKELETON do
-                        obj.Lines[i].Visible = false
-                        obj.Outlines[i].Visible = false
-                    end
-                end
-
-                if mode == "Box" or mode == "Skeleton + Box" then
-                    local corners = getBoxCorners(char)
-                    if corners then
-                        local tl, br = corners[1], corners[2]
-                        local tr = Vector2.new(br.X, tl.Y)
-                        local bl = Vector2.new(tl.X, br.Y)
-                        local pts = {{tl, tr}, {tr, br}, {br, bl}, {bl, tl}}
-                        for i = 1, 4 do
-                            local bline = obj.BoxLines[i]
-                            bline.From = pts[i][1]
-                            bline.To = pts[i][2]
-                            bline.Color = color
-                            bline.Visible = true
+                            line.Visible = false
+                            outline.Visible = false
                         end
                     else
-                        for i = 1, 4 do obj.BoxLines[i].Visible = false end
+                        line.Visible = false
+                        outline.Visible = false
                     end
-                else
-                    for i = 1, 4 do obj.BoxLines[i].Visible = false end
                 end
 
-                -- Single Horizontal Header with abbreviations
                 local head = char:FindFirstChild("Head") or char:FindFirstChild("Torso")
                 if head and espShowHeader then
                     local sp, onScreen = Camera:WorldToViewportPoint(head.Position)
@@ -753,7 +709,6 @@ function loadMainUI()
                     obj.HeaderText.Visible = false
                 end
 
-                -- Tracers
                 if tracersEnabled and root then
                     local sp, onScreen = Camera:WorldToViewportPoint(root.Position)
                     if onScreen then
@@ -929,7 +884,6 @@ function loadMainUI()
         end)
     end
 
-    -- Full RGB Color Picker (R, G, B sliders + preview)
     local function addColorPicker(parent, label, y, defaultColor, callback)
         local holder = Instance.new("Frame")
         holder.Size = UDim2.new(1, 0, 0, 112)
@@ -1095,7 +1049,6 @@ function loadMainUI()
         return b
     end
 
-    -- AIMBOT PAGE
     showAimbot = function()
         pageTitle.Text = "AIMBOT"
         clearContent()
@@ -1116,11 +1069,10 @@ function loadMainUI()
         addSlider(scroll, "Max Distance", 172, 50, 2000, aimMaxDistance, " studs", function(v) aimMaxDistance = v end)
         addSlider(scroll, "Humanization", 216, 0, 2.0, humanization, "", function(v) humanization = v end)
         addDropdown(scroll, "Aim Part", 260, {"Head", "UpperTorso", "Torso", "HumanoidRootPart"}, aimPart, function(v) aimPart = v end)
-        addToggle(scroll, "FOV Circle", 300, true, function(v) fovCircleEnabled = v end)
+        addToggle(scroll, "FOV Circle", 300, false, function(v) fovCircleEnabled = v end)
         addColorPicker(scroll, "FOV Circle Color", 336, fovCircleColor, function(c) fovCircleColor = c end)
     end
 
-    -- ESP PAGE
     showESP = function()
         pageTitle.Text = "ESP"
         clearContent()
@@ -1131,7 +1083,7 @@ function loadMainUI()
         scroll.BorderSizePixel = 0
         scroll.ScrollBarThickness = 3
         scroll.ScrollBarImageColor3 = Color3.fromRGB(140, 0, 0)
-        scroll.CanvasSize = UDim2.new(0, 0, 0, 1060)
+        scroll.CanvasSize = UDim2.new(0, 0, 0, 980)
         scroll.Parent = content
 
         local function header(text, y)
@@ -1151,33 +1103,40 @@ function loadMainUI()
         addToggle(scroll, "Enable ESP", 24, false, function(v)
             espEnabled = v
             if v then
-                for _, p in pairs(Players:GetPlayers()) do createESP(p) end
+                for _, p in pairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer then
+                        local char = p.Character
+                        local root = char and char:FindFirstChild("HumanoidRootPart")
+                        if root and (Camera.CFrame.Position - root.Position).Magnitude <= espDistance then
+                            createESP(p)
+                        end
+                    end
+                end
             else
                 for p, _ in pairs(espObjects) do removeESP(p) end
             end
         end)
-        addDropdown(scroll, "ESP Mode", 62, {"Skeleton", "Box", "Highlight", "Skeleton + Box"}, "Skeleton", function(v) espMode = v end)
-        addColorPicker(scroll, "ESP Color", 100, espColor, function(c) espColor = c end)
-        addColorPicker(scroll, "Info Bar Color", 216, espInfoColor, function(c) espInfoColor = c end)
+        addColorPicker(scroll, "ESP Color", 62, espColor, function(c) espColor = c end)
+        addColorPicker(scroll, "Info Bar Color", 178, espInfoColor, function(c) espInfoColor = c end)
 
-        header("ESP HEADER BAR", 336)
-        addToggle(scroll, "Header Bar", 360, true, function(v) espShowHeader = v end)
-        addToggle(scroll, "Show HP Number", 398, true, function(v) espShowHealthNum = v end)
-        addToggle(scroll, "Show Distance", 436, true, function(v) espShowDistance = v end)
-        addSlider(scroll, "Header Scale", 474, 10, 24, espHeaderScale, "", function(v) espHeaderScale = v end)
-        addSlider(scroll, "Header Opacity", 518, 0.1, 0.8, espHeaderOpacity, "", function(v) espHeaderOpacity = v end)
+        header("ESP HEADER BAR", 298)
+        addToggle(scroll, "Header Bar", 322, true, function(v) espShowHeader = v end)
+        addToggle(scroll, "Show HP Number", 360, true, function(v) espShowHealthNum = v end)
+        addToggle(scroll, "Show Distance", 398, true, function(v) espShowDistance = v end)
+        addSlider(scroll, "Header Scale", 436, 10, 24, espHeaderScale, "", function(v) espHeaderScale = v end)
+        addSlider(scroll, "Header Opacity", 480, 0.1, 0.8, espHeaderOpacity, "", function(v) espHeaderOpacity = v end)
 
-        header("ESP RENDER", 566)
-        addToggle(scroll, "Skeleton Outline", 590, true, function(v) espOutlineEnabled = v end)
-        addSlider(scroll, "Max Distance", 628, 50, 1500, espDistance, " studs", function(v) espDistance = v end)
-        addSlider(scroll, "Skeleton Thickness", 672, 1, 6, espThickness, "", function(v) espThickness = v end)
-        addToggle(scroll, "Tracers", 716, false, function(v) tracersEnabled = v end)
-        addColorPicker(scroll, "Tracers Color", 754, tracersColor, function(c) tracersColor = c end)
+        header("ESP RENDER", 528)
+        addToggle(scroll, "Skeleton Outline", 552, true, function(v) espOutlineEnabled = v end)
+        addSlider(scroll, "Max Distance", 590, 50, 1500, espDistance, " studs", function(v) espDistance = v end)
+        addSlider(scroll, "Skeleton Thickness", 634, 1, 6, espThickness, "", function(v) espThickness = v end)
+        addToggle(scroll, "Tracers", 678, false, function(v) tracersEnabled = v end)
+        addColorPicker(scroll, "Tracers Color", 716, tracersColor, function(c) tracersColor = c end)
 
-        header("ESP TARGET SELECTION (TRACK / HIDE)", 874)
+        header("ESP TARGET SELECTION (TRACK / HIDE)", 836)
         local listFrame = Instance.new("Frame")
         listFrame.Size = UDim2.new(1, 0, 0, 100)
-        listFrame.Position = UDim2.new(0, 0, 0, 898)
+        listFrame.Position = UDim2.new(0, 0, 0, 860)
         listFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
         listFrame.BorderSizePixel = 0
         listFrame.Parent = scroll
@@ -1242,7 +1201,7 @@ function loadMainUI()
                 end
             end
             listFrame.Size = UDim2.new(1, 0, 0, math.max(28, yOff + 4))
-            scroll.CanvasSize = UDim2.new(0, 0, 0, 898 + listFrame.Size.Y.Offset + 20)
+            scroll.CanvasSize = UDim2.new(0, 0, 0, 860 + listFrame.Size.Y.Offset + 20)
         end
         refreshESPList()
 
@@ -1250,7 +1209,6 @@ function loadMainUI()
         Players.PlayerRemoving:Connect(function() task.wait(0.2); if scroll.Parent then refreshESPList() end end)
     end
 
-    -- WORLD / VISUALS PAGE
     showVisuals = function()
         pageTitle.Text = "WORLD / VISUALS"
         clearContent()
@@ -1264,10 +1222,10 @@ function loadMainUI()
         scroll.CanvasSize = UDim2.new(0, 0, 0, 300)
         scroll.Parent = content
 
-        addToggle(scroll, "Custom Crosshair", 0, crosshairEnabled, function(v) crosshairEnabled = v end)
+        addToggle(scroll, "Custom Crosshair", 0, false, function(v) crosshairEnabled = v end)
         addSlider(scroll, "Crosshair Size", 40, 3, 20, crosshairSize, "", function(v) crosshairSize = v end)
         addColorPicker(scroll, "Crosshair Color", 84, crosshairColor, function(c) crosshairColor = c end)
-        addToggle(scroll, "Watermark", 204, watermarkEnabled, function(v) watermarkEnabled = v end)
+        addToggle(scroll, "Watermark", 204, false, function(v) watermarkEnabled = v end)
 
         local btn = Instance.new("TextButton")
         btn.Size = UDim2.new(0, 180, 0, 30)
@@ -1280,14 +1238,13 @@ function loadMainUI()
         btn.Parent = scroll
         corner(btn, 4)
         btn.MouseButton1Click:Connect(function()
-            crosshairEnabled = true
+            crosshairEnabled = false
             crosshairSize = 8
             crosshairColor = Color3.fromRGB(220, 0, 0)
-            watermarkEnabled = true
+            watermarkEnabled = false
         end)
     end
 
-    -- SETTINGS PAGE
     showSettings = function()
         pageTitle.Text = "SETTINGS"
         clearContent()
@@ -1359,7 +1316,6 @@ function loadMainUI()
             fovRadius = 220
             aimMaxDistance = 1000
             humanization = 0.0
-            espMode = "Skeleton"
             espShowHeader = true
             espShowHealthNum = true
             espShowDistance = true
@@ -1367,17 +1323,17 @@ function loadMainUI()
             espColor = Color3.fromRGB(220, 0, 0)
             espInfoColor = Color3.fromRGB(255, 255, 255)
             espOutlineEnabled = true
-            espThickness = 2
+            espThickness = 3
             espHeaderScale = 14
             espHeaderOpacity = 0.35
-            fovCircleEnabled = true
+            fovCircleEnabled = false
             fovCircleColor = Color3.fromRGB(200, 0, 0)
             tracersEnabled = false
             tracersColor = Color3.fromRGB(255, 255, 255)
-            crosshairEnabled = true
+            crosshairEnabled = false
             crosshairColor = Color3.fromRGB(220, 0, 0)
             crosshairSize = 8
-            watermarkEnabled = true
+            watermarkEnabled = false
         end)
     end
 
@@ -1388,6 +1344,7 @@ function loadMainUI()
 
     UserInputService.InputBegan:Connect(function(input, processed)
         if processed then return end
+        if UserInputService:GetFocusedTextBox() then return end
         if input.KeyCode == menuKeybind then
             win.Visible = not win.Visible
         elseif input.KeyCode == aimbotKeybind then
@@ -1395,7 +1352,15 @@ function loadMainUI()
         elseif input.KeyCode == espKeybind then
             espEnabled = not espEnabled
             if espEnabled then
-                for _, p in pairs(Players:GetPlayers()) do createESP(p) end
+                for _, p in pairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer then
+                        local char = p.Character
+                        local root = char and char:FindFirstChild("HumanoidRootPart")
+                        if root and (Camera.CFrame.Position - root.Position).Magnitude <= espDistance then
+                            createESP(p)
+                        end
+                    end
+                end
             else
                 for p, _ in pairs(espObjects) do removeESP(p) end
             end
